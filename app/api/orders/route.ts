@@ -92,9 +92,14 @@ export async function POST(request: NextRequest) {
   const normalizedPhone = customer_phone.trim();
 
   const productIds = items.map((i) => i.product_id);
+  // NOTE: stock_quantity read here is only used for price lookup and the
+  // max_order_quantity / availability pre-checks below — it is NOT trusted
+  // for the actual stock decrement decision anymore. The RPC re-checks
+  // stock under a row lock at decrement time, which is the only place a
+  // concurrent-order race can be safely resolved.
   const { data: products, error: productsError } = await supabaseAdmin
     .from('products')
-    .select('id, price, is_available, stock_quantity')
+    .select('id, price, is_available, stock_quantity, max_order_quantity')
     .in('id', productIds);
 
   if (productsError) {
@@ -122,7 +127,20 @@ export async function POST(request: NextRequest) {
     if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
       return NextResponse.json({ error: 'Invalid quantity' }, { status: 400 });
     }
-    // #7 — Quantity limits. stock_quantity === null means unlimited.
+
+    // Admin-configured per-order cap — independent of live stock, checked
+    // first since it's the cheaper/clearer rejection reason.
+    if (product.max_order_quantity != null && item.quantity > product.max_order_quantity) {
+      return NextResponse.json(
+        { error: `Maximum ${product.max_order_quantity} allowed per order for this item` },
+        { status: 400 }
+      );
+    }
+
+    // Fast-path stock check for a clear error message before we even try
+    // to place the order. This is advisory only — it can be stale under
+    // concurrency, which is exactly why decrement_stock_for_order below
+    // re-checks it atomically and is the actual source of truth.
     if (product.stock_quantity !== null && item.quantity > product.stock_quantity) {
       return NextResponse.json(
         {
@@ -145,8 +163,7 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // #4 — Delivery fee now driven by admin settings, not hardcoded.
-  //const deliveryCharge = computeDeliveryCharge(subtotal, settings);
+  // #4 — Delivery fee driven by admin settings + per-pincode override.
   const deliveryCharge = await computeDeliveryChargeForPincode(subtotal, settings, delivery_pincode);
   const discount = 0;
 
@@ -211,6 +228,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: orderError?.message || 'Failed to create order' }, { status: 500 });
   }
 
+  // From here on, any failure must roll back the order row we just
+  // created — nothing downstream should leave a half-formed order behind.
   const { error: itemsError } = await supabaseAdmin
     .from('order_items')
     .insert(orderItemsToInsert.map((item) => ({ ...item, order_id: order.id })));
@@ -220,15 +239,31 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: itemsError.message }, { status: 500 });
   }
 
-  // #7 — Decrement stock for items with a limited quantity.
-  for (const item of orderItemsToInsert) {
-    const product = productMap.get(item.product_id);
-    if (product && product.stock_quantity !== null) {
-      await supabaseAdmin
-        .from('products')
-        .update({ stock_quantity: Math.max(0, product.stock_quantity - item.quantity) })
-        .eq('id', item.product_id);
-    }
+  // Atomic, row-locked stock decrement. This is the actual race-condition
+  // fix: the old code did SELECT-then-UPDATE in application code, which
+  // let two concurrent orders both pass the stock check and both succeed
+  // for the same last unit. The RPC re-validates and decrements inside a
+  // single locked transaction, so only one of two racing requests can win.
+  const { error: stockError } = await supabaseAdmin.rpc('decrement_stock_for_order', {
+    items: orderItemsToInsert.map((i) => ({ product_id: i.product_id, quantity: i.quantity })),
+  });
+
+  if (stockError) {
+    // Roll back everything we've created so far — order + items — so a
+    // failed stock decrement never leaves an order on the books.
+    await supabaseAdmin.from('order_items').delete().eq('order_id', order.id);
+    await supabaseAdmin.from('orders').delete().eq('id', order.id);
+
+    // The RPC raises 'INSUFFICIENT_STOCK:<product_id>:<remaining>' — surface
+    // a clean message when we can parse it, otherwise fall back generically.
+    const match = /INSUFFICIENT_STOCK:([^:]+):(\d+)/.exec(stockError.message ?? '');
+    const message = match
+      ? match[2] === '0'
+        ? `Out of stock: ${match[1]}`
+        : `Only ${match[2]} left in stock for this item`
+      : 'One or more items are no longer available in the requested quantity';
+
+    return NextResponse.json({ error: message }, { status: 409 });
   }
 
   if (appliedCouponId) {

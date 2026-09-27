@@ -1,11 +1,11 @@
 'use client';
 
-import Link from "next/link";
 import { useProducts } from "@/hooks/useProducts";
+import Link from "next/link";
 import { ProductCard } from "./ui/product-card";
 
 export const BestSeller = () => {
-  const { data: products, isLoading, error } = useProducts({ featured: true, available: true });
+  const { data: products, isLoading, error } = useProducts({ featured: true, available: false });
 
   if (isLoading) {
     return (

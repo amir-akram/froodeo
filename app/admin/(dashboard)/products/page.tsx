@@ -4,7 +4,7 @@ import { ProductFormDialog } from '@/components/admin/ProductFormDialog';
 import { TableSkeleton } from '@/components/admin/Skeleton';
 import { EmptyState, ErrorState } from '@/components/admin/StateViews';
 import { useAdminCategories } from '@/hooks/admin/useAdminCategories';
-import { Product, useAdminProducts, useDeleteProduct } from '@/hooks/admin/useAdminProducts';
+import { Product, useAdminProducts, useDeleteProduct, useUpdateProduct } from '@/hooks/admin/useAdminProducts';
 import { Package, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -13,6 +13,7 @@ export default function ProductsPage() {
   const { data: categories } = useAdminCategories();
   const { data: products, isLoading, isError, refetch } = useAdminProducts({ category_id: categoryId || undefined });
   const deleteProduct = useDeleteProduct();
+  const updateProduct = useUpdateProduct();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -24,6 +25,10 @@ export default function ProductsPage() {
   const openEdit = (product: Product) => {
     setEditingProduct(product);
     setDialogOpen(true);
+  };
+
+  const toggleAvailability = (product: Product) => {
+    updateProduct.mutate({ id: product.id, is_available: !product.is_available });
   };
 
   return (
@@ -98,15 +103,18 @@ export default function ProductsPage() {
                   <td className="px-4 py-3 text-zinc-400">{product.categories?.name ?? '—'}</td>
                   <td className="px-4 py-3 tabular-nums">₹{product.price}</td>
                   <td className="px-4 py-3">
-                    <span
+                    <button
+                      onClick={() => toggleAvailability(product)}
+                      disabled={updateProduct.isPending}
+                      title="Click to toggle"
                       className={
                         product.is_available
-                          ? 'rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-400'
-                          : 'rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-500'
+                          ? 'rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-50'
+                          : 'rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-500 hover:bg-zinc-700 disabled:opacity-50'
                       }
                     >
-                      {product.is_available ? 'Available' : 'Unavailable'}
-                    </span>
+                      {product.is_available ? 'Available' : 'Sold out'}
+                    </button>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">

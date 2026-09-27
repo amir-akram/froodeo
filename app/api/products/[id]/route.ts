@@ -32,6 +32,13 @@ export async function PUT(request: NextRequest, { params }: { params: Params }) 
   if (body.price !== undefined && (typeof body.price !== 'number' || body.price < 0)) {
     return NextResponse.json({ error: 'price must be a non-negative number' }, { status: 400 });
   }
+  if (
+    body.max_order_quantity !== undefined &&
+    body.max_order_quantity !== null &&
+    (!Number.isInteger(body.max_order_quantity) || body.max_order_quantity <= 0)
+  ) {
+    return NextResponse.json({ error: 'max_order_quantity must be a positive integer' }, { status: 400 });
+  }
 
   const { data, error } = await supabaseAdmin
     .from('products')
@@ -53,10 +60,6 @@ export async function DELETE(request: NextRequest, { params }: { params: Params 
 
   const { id } = await params;
 
-  // A product referenced by past order_items can't be hard-deleted
-  // without breaking order history (order_items.product_id FK, and
-  // the order confirmation page joins products.name/image_url).
-  // Soft-delete via is_available instead when there's order history.
   const { count, error: countError } = await supabaseAdmin
     .from('order_items')
     .select('id', { count: 'exact', head: true })
@@ -80,10 +83,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Params 
     });
   }
 
-  const { error } = await supabaseAdmin
-    .from('products')
-    .delete()
-    .eq('id', id);
+  const { error } = await supabaseAdmin.from('products').delete().eq('id', id);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });

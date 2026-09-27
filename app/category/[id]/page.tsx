@@ -8,7 +8,7 @@ import { useParams } from "next/navigation";
 export default function CategoryPage() {
   const { id } = useParams<{ id: string }>();
   const { data: category } = useCategory(id);
-  const { data: products, isLoading, error } = useProducts({ category_id: id, available: true });
+  const { data: products, isLoading, error } = useProducts({ category_id: id, available: false });
 
   return (
     <div className="flex flex-col min-h-screen bg-zinc-50">

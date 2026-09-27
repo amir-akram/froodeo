@@ -29,7 +29,18 @@ export async function POST(request: NextRequest) {
   if (admin instanceof NextResponse) return admin;
 
   const body = await request.json();
-  const { category_id, name, description, price, image_url, rating, is_available, is_featured, loyalty_points } = body;
+  const {
+    category_id,
+    name,
+    description,
+    price,
+    image_url,
+    rating,
+    is_available,
+    is_featured,
+    loyalty_points,
+    max_order_quantity,
+  } = body;
 
   if (!name || price === undefined) {
     return NextResponse.json({ error: 'name and price are required' }, { status: 400 });
@@ -37,10 +48,24 @@ export async function POST(request: NextRequest) {
   if (typeof price !== 'number' || price < 0) {
     return NextResponse.json({ error: 'price must be a non-negative number' }, { status: 400 });
   }
+  if (max_order_quantity != null && (!Number.isInteger(max_order_quantity) || max_order_quantity <= 0)) {
+    return NextResponse.json({ error: 'max_order_quantity must be a positive integer' }, { status: 400 });
+  }
 
   const { data, error } = await supabaseAdmin
     .from('products')
-    .insert({ category_id, name, description, price, image_url, rating, is_available, is_featured, loyalty_points })
+    .insert({
+      category_id,
+      name,
+      description,
+      price,
+      image_url,
+      rating,
+      is_available,
+      is_featured,
+      loyalty_points,
+      max_order_quantity: max_order_quantity ?? null,
+    })
     .select()
     .single();
 

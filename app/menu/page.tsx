@@ -10,7 +10,7 @@ export default function MenuPage() {
   const { data: categories } = useCategories();
   const { data: products, isLoading, error } = useProducts({
     category_id: selectedCategory,
-    available: true,
+    available: false,
   });
 
   return (

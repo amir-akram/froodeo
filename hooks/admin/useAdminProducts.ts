@@ -13,6 +13,7 @@ export interface Product {
     is_featured: boolean;
     loyalty_points: number;
     stock_quantity: number | null;
+    max_order_quantity: number | null;
     categories?: { id: string; name: string } | null;
 }
 
@@ -26,7 +27,7 @@ const KEY = ['admin-products'];
 export function useAdminProducts(filters: ProductFilters = {}) {
     const params = new URLSearchParams();
     if (filters.category_id) params.set('category_id', filters.category_id);
-    params.set('available', 'false'); // admin sees everything; 'available=false' skips the is_available filter server-side
+    params.set('available', 'false');
 
     return useQuery({
         queryKey: [...KEY, filters],
