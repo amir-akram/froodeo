@@ -8,6 +8,7 @@ import { useCouponContext } from '@/context/CouponContext';
 import { useValidateCoupon } from '@/hooks/useCoupon';
 import { usePublicDeliverySettings } from '@/hooks/useDeliverySettings';
 import { useCreateOrder } from '@/hooks/useOrders';
+import { useCheckPincode } from '@/hooks/usePincodes';
 import { useRazorpayPayment } from '@/hooks/useRazorpayPayment';
 import { useCart } from '@/lib/cart-context';
 import { simulateDelay } from '@/lib/simulate-display';
@@ -16,6 +17,12 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useRef, useState } from 'react';
 
 type PaymentMethod = 'online' | 'cod';
+
+interface PincodeQuote {
+  serviceable: boolean;
+  area_name: string | null;
+  delivery_charge_override: number | null;
+}
 
 function SectionCard({
   icon,
@@ -50,6 +57,7 @@ export default function CheckoutPage() {
   const { appliedCoupon, setAppliedCoupon, clearCoupon } = useCouponContext();
   const createOrder = useCreateOrder();
   const validateCoupon = useValidateCoupon();
+  const checkPincode = useCheckPincode();
   const { initializePayment, isLoading: paymentLoading, error: paymentError } = useRazorpayPayment();
   const { data: deliverySettings } = usePublicDeliverySettings();
 
@@ -57,6 +65,9 @@ export default function CheckoutPage() {
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [pincode, setPincode] = useState('');
+  const [pincodeQuote, setPincodeQuote] = useState<PincodeQuote | null>(null);
+  const [pincodeCheckError, setPincodeCheckError] = useState<string | null>(null);
+
   const minLeadDays = deliverySettings?.min_lead_days ?? 1;
   const earliestDate = useMemo(() => getEarliestDateClient(minLeadDays), [minLeadDays]);
   const [deliveryDate, setDeliveryDate] = useState(earliestDate);
@@ -74,12 +85,15 @@ export default function CheckoutPage() {
 
   const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
 
+  // Pincode-specific charge overrides the flat global charge — mirrors
+  // computeDeliveryChargeForPincode's precedence on the server so the
+  // number shown here matches what the order will actually be billed.
   const deliveryCharge = deliverySettings
     ? deliverySettings.is_delivery_free
       ? 0
       : subtotal >= deliverySettings.free_delivery_threshold
       ? 0
-      : deliverySettings.delivery_charge
+      : pincodeQuote?.delivery_charge_override ?? deliverySettings.delivery_charge
     : 0;
   const couponDiscount = appliedCoupon?.discountAmount ?? 0;
   const taxPercent = deliverySettings?.tax_percent ?? 5;
@@ -93,8 +107,26 @@ export default function CheckoutPage() {
     if (!/^[6-9]\d{9}$/.test(phone.trim())) return 'Please enter a valid 10-digit phone number';
     if (!address.trim()) return 'Please enter a delivery address';
     if (!/^\d{6}$/.test(pincode.trim())) return 'Please enter a valid 6-digit pincode';
-    if (needInvoice && !gstNumber.trim()) return 'GST number is required for invoice generation';
+    if (pincodeQuote && !pincodeQuote.serviceable) return "Sorry, we don't deliver to this pincode yet";
     return null;
+  };
+
+  const handlePincodeBlur = async () => {
+    if (!/^\d{6}$/.test(pincode.trim())) {
+      setPincodeQuote(null);
+      return;
+    }
+    setPincodeCheckError(null);
+    try {
+      const result = await checkPincode.mutateAsync(pincode.trim());
+      setPincodeQuote(result);
+      if (!result.serviceable) {
+        setPincodeCheckError("Sorry, we don't deliver to this pincode yet");
+      }
+    } catch (err) {
+      setPincodeQuote(null);
+      setPincodeCheckError(err instanceof Error ? err.message : 'Failed to check pincode');
+    }
   };
 
   // Coupon redemption limits are enforced per phone number, so the
@@ -240,12 +272,30 @@ export default function CheckoutPage() {
               onChange={(e) => setAddress(e.target.value)}
               className="w-full h-11 px-3 rounded-lg border border-zinc-200 text-sm outline-none focus:border-orange-400"
             />
-            <input
-              placeholder="Pincode"
-              value={pincode}
-              onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              className="w-full h-11 px-3 rounded-lg border border-zinc-200 text-sm outline-none focus:border-orange-400"
-            />
+            <div>
+              <input
+                placeholder="Pincode"
+                value={pincode}
+                onChange={(e) => {
+                  setPincode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                  setPincodeQuote(null);
+                  setPincodeCheckError(null);
+                }}
+                onBlur={handlePincodeBlur}
+                className="w-full h-11 px-3 rounded-lg border border-zinc-200 text-sm outline-none focus:border-orange-400"
+              />
+              {checkPincode.isPending && (
+                <p className="text-xs text-black/40 mt-1">Checking delivery availability...</p>
+              )}
+              {!checkPincode.isPending && pincodeQuote?.serviceable && (
+                <p className="text-xs text-green-600 mt-1">
+                  Delivering to {pincodeQuote.area_name ?? 'your area'} ✓
+                </p>
+              )}
+              {!checkPincode.isPending && pincodeCheckError && (
+                <p className="text-xs text-red-600 mt-1">{pincodeCheckError}</p>
+              )}
+            </div>
           </div>
         </SectionCard>
 
@@ -401,11 +451,11 @@ export default function CheckoutPage() {
         <SectionCard icon={<FileText size={16} />} title="Invoice">
           <label className="flex items-center gap-2 text-sm text-black/80 mb-3">
             <input type="checkbox" checked={needInvoice} onChange={(e) => setNeedInvoice(e.target.checked)} />
-            I need a GST invoice for this order (corporate reimbursement)
+            I need an invoice for this order
           </label>
           {needInvoice && (
             <input
-              placeholder="GSTIN / Company GST number"
+              placeholder="GSTIN (optional)"
               value={gstNumber}
               onChange={(e) => setGstNumber(e.target.value.toUpperCase())}
               className="w-full h-11 px-3 rounded-lg border border-zinc-200 text-sm outline-none focus:border-orange-400"

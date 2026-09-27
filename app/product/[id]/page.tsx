@@ -2,27 +2,34 @@
 
 import { ActionButton } from '@/components/ui/action-button';
 import { AnimatedMinus, AnimatedPlus } from '@/components/ui/animted-icons';
+import { usePublicDeliverySettings } from '@/hooks/useDeliverySettings';
 import { useCheckPincode } from '@/hooks/usePincodes';
 import { useProduct } from '@/hooks/useProducts';
 import { useCart } from '@/lib/cart-context';
 import { simulateDelay } from '@/lib/simulate-display';
 import { MapPin } from 'lucide-react';
 import Image from 'next/image';
-import { useParams, useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { use, useState } from 'react';
 
 const PINCODE_STORAGE_KEY = 'froodeo_checked_pincode';
 
-export default function ProductDetailPage() {
-  const { id } = useParams<{ id: string }>();
+interface PincodeQuote {
+  serviceable: boolean;
+  area_name: string | null;
+  delivery_charge_override: number | null;
+}
+
+export default function ProductDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
   const router = useRouter();
   const { data: product, isLoading, error } = useProduct(id);
+  const { data: deliverySettings } = usePublicDeliverySettings();
   const { addItem } = useCart();
   const [quantity, setQuantity] = useState(1);
 
   const [pincode, setPincode] = useState('');
-  const [serviceable, setServiceable] = useState<boolean | null>(null);
-  const [areaName, setAreaName] = useState<string | null>(null);
+  const [pincodeQuote, setPincodeQuote] = useState<PincodeQuote | null>(null);
   const [pincodeError, setPincodeError] = useState<string | null>(null);
   const checkPincode = useCheckPincode();
 
@@ -49,25 +56,31 @@ export default function ProductDetailPage() {
     setPincodeError(null);
     if (!/^\d{6}$/.test(pincode.trim())) {
       setPincodeError('Enter a valid 6-digit pincode');
-      setServiceable(null);
+      setPincodeQuote(null);
       return;
     }
     try {
       const result = await checkPincode.mutateAsync(pincode.trim());
-      setServiceable(result.serviceable);
-      setAreaName(result.area_name);
+      setPincodeQuote(result);
       if (result.serviceable) {
         localStorage.setItem(PINCODE_STORAGE_KEY, pincode.trim());
       } else {
         setPincodeError("Sorry, we don't deliver to this area yet");
       }
     } catch (err) {
-      setServiceable(null);
+      setPincodeQuote(null);
       setPincodeError(err instanceof Error ? err.message : 'Failed to check pincode');
     }
   };
 
-  const canOrder = product.is_available && serviceable === true && !outOfStock;
+  const canOrder = product.is_available && pincodeQuote?.serviceable === true && !outOfStock;
+
+  // Resolve the fee that will apply for this pincode — mirrors
+  // computeDeliveryChargeForPincode's precedence (pincode override wins
+  // over the flat global charge, unless delivery is globally free).
+  const resolvedDeliveryCharge = deliverySettings?.is_delivery_free
+    ? 0
+    : pincodeQuote?.delivery_charge_override ?? deliverySettings?.delivery_charge ?? null;
 
   const addToCart = async () => {
     await simulateDelay();
@@ -135,7 +148,7 @@ export default function ProductDetailPage() {
             value={pincode}
             onChange={(e) => {
               setPincode(e.target.value.replace(/\D/g, '').slice(0, 6));
-              setServiceable(null);
+              setPincodeQuote(null);
             }}
             placeholder="Enter pincode"
             className="flex-1 h-10 px-3 rounded-lg border border-zinc-200 text-sm outline-none focus:border-orange-400"
@@ -148,10 +161,23 @@ export default function ProductDetailPage() {
             {checkPincode.isPending ? 'Checking...' : 'Check'}
           </button>
         </div>
-        {serviceable === true && (
-          <p className="text-xs text-green-600 mt-2">
-            Delivering to {areaName ?? 'your area'} ✓
-          </p>
+        {pincodeQuote?.serviceable === true && (
+          <div className="mt-2 space-y-0.5">
+            <p className="text-xs text-green-600">
+              Delivering to {pincodeQuote.area_name ?? 'your area'} ✓
+            </p>
+            <p className="text-xs text-black/60">
+              Delivery fee:{' '}
+              {resolvedDeliveryCharge === 0
+                ? 'Free'
+                : resolvedDeliveryCharge != null
+                ? `₹${resolvedDeliveryCharge}`
+                : '—'}
+              {deliverySettings && !deliverySettings.is_delivery_free && (
+                <span className="text-black/40"> (free above ₹{deliverySettings.free_delivery_threshold} order value)</span>
+              )}
+            </p>
+          </div>
         )}
         {pincodeError && <p className="text-xs text-red-600 mt-2">{pincodeError}</p>}
       </div>
@@ -204,7 +230,7 @@ export default function ProductDetailPage() {
           className="flex-1 h-12"
         />
       </div>
-      {!canOrder && product.is_available && !outOfStock && serviceable === null && (
+      {!canOrder && product.is_available && !outOfStock && pincodeQuote === null && (
         <p className="text-xs text-black/50 mt-2 text-center">
           Check your delivery pincode above to enable ordering
         </p>

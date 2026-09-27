@@ -1,6 +1,6 @@
 import { getUserFromRequest } from '@/lib/auth';
 import { recordCouponRedemption, validateCoupon } from '@/lib/coupon';
-import { computeDeliveryCharge, computeTax, getDeliverySettings, getEarliestDeliveryDate } from '@/lib/deliverySettings';
+import { computeDeliveryChargeForPincode, computeTax, getDeliverySettings, getEarliestDeliveryDate } from '@/lib/deliverySettings';
 import { awardLoyaltyPoints } from '@/lib/loyalty';
 import { signOrderToken } from '@/lib/orderToken';
 import { completeReferralIfEligible } from '@/lib/referrel';
@@ -146,7 +146,8 @@ export async function POST(request: NextRequest) {
   }
 
   // #4 — Delivery fee now driven by admin settings, not hardcoded.
-  const deliveryCharge = computeDeliveryCharge(subtotal, settings);
+  //const deliveryCharge = computeDeliveryCharge(subtotal, settings);
+  const deliveryCharge = await computeDeliveryChargeForPincode(subtotal, settings, delivery_pincode);
   const discount = 0;
 
   const callerUser = getUserFromRequest(request);

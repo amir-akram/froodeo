@@ -39,3 +39,24 @@ export function getEarliestDeliveryDate(settings: DeliverySettings): string {
   istNow.setUTCDate(istNow.getUTCDate() + settings.min_lead_days);
   return istNow.toISOString().slice(0, 10); // YYYY-MM-DD
 }
+
+export async function computeDeliveryChargeForPincode(
+  subtotal: number,
+  settings: DeliverySettings,
+  pincode: string
+) {
+  if (settings.is_delivery_free) return 0;
+  if (subtotal >= settings.free_delivery_threshold) return 0;
+
+  const { supabaseAdmin } = await import('./supabaseAdmin');
+  const { data } = await supabaseAdmin
+    .from('serviceable_pincodes')
+    .select('delivery_charge_override, distance_km')
+    .eq('pincode', pincode.trim())
+    .eq('is_active', true)
+    .maybeSingle();
+
+  // Pincode-specific override wins over the flat global charge
+  if (data?.delivery_charge_override != null) return data.delivery_charge_override;
+  return settings.delivery_charge;
+}

@@ -3,6 +3,8 @@ import { useMutation } from '@tanstack/react-query';
 interface PincodeCheckResult {
   serviceable: boolean;
   area_name: string | null;
+  distance_km: number | null;
+  delivery_charge_override: number | null;
 }
 
 export function useCheckPincode() {

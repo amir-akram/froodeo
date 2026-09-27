@@ -22,6 +22,8 @@ export function PincodeFormDialog({
   const [code, setCode] = useState('');
   const [areaName, setAreaName] = useState('');
   const [isActive, setIsActive] = useState(true);
+  const [distanceKm, setDistanceKm] = useState('');
+  const [chargeOverride, setChargeOverride] = useState('');
 
   useEffect(() => {
     if (open) {
@@ -29,6 +31,8 @@ export function PincodeFormDialog({
       setCode(pincode?.pincode ?? '');
       setAreaName(pincode?.area_name ?? '');
       setIsActive(pincode?.is_active ?? true);
+      setDistanceKm(pincode?.distance_km != null ? String(pincode.distance_km) : '');
+      setChargeOverride(pincode?.delivery_charge_override != null ? String(pincode.delivery_charge_override) : '');
       mutation.reset();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -36,7 +40,13 @@ export function PincodeFormDialog({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = { pincode: code, area_name: areaName || null, is_active: isActive };
+    const payload = {
+      pincode: code,
+      area_name: areaName || null,
+      is_active: isActive,
+      distance_km: distanceKm ? Number(distanceKm) : null,
+      delivery_charge_override: chargeOverride ? Number(chargeOverride) : null,
+    };
     const onSuccess = () => onOpenChange(false);
 
     if (isEditing) {
@@ -62,6 +72,26 @@ export function PincodeFormDialog({
 
         <Field label="Area name">
           <FormInput value={areaName} onChange={(e) => setAreaName(e.target.value)} />
+        </Field>
+
+        <Field label="Distance (km) — optional">
+          <FormInput
+            type="number"
+            min={0}
+            step="0.1"
+            value={distanceKm}
+            onChange={(e) => setDistanceKm(e.target.value)}
+          />
+        </Field>
+
+        <Field label="Delivery charge for this pincode (₹)">
+          <FormInput
+            type="number"
+            min={0}
+            value={chargeOverride}
+            onChange={(e) => setChargeOverride(e.target.value)}
+            placeholder="Leave blank to use the global delivery charge"
+          />
         </Field>
 
         <label className="flex items-center gap-2 text-sm text-zinc-300">
