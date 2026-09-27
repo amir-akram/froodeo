@@ -29,6 +29,7 @@ interface InvoiceData {
     name: string;
     phone: string;
     address: string;
+    gstin?: string | null;
   };
   items: InvoiceOrderItem[];
   subtotal: number;
@@ -109,6 +110,10 @@ export async function generateInvoicePdf(data: InvoiceData): Promise<Uint8Array>
   y -= 14;
   drawText(data.customer.phone, margin, y, { size: 9 });
   y -= 14;
+  if (data.customer.gstin) {
+    drawText(`GSTIN: ${data.customer.gstin}`, margin, y, { size: 9, color: rgb(0.3, 0.3, 0.3) });
+    y -= 12;
+  }
   // wrap address into lines of ~60 chars
   const addressLines = wrapText(data.customer.address, 60);
   for (const line of addressLines) {

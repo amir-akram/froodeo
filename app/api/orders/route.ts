@@ -202,6 +202,7 @@ export async function POST(request: NextRequest) {
       delivery_time: delivery_time || null,
       idempotency_key: idempotency_key.trim(),
       invoice_number: invoiceNumber,
+      gst_number: need_invoice && gst_number?.trim() ? gst_number.trim() : null,
     })
     .select()
     .single();

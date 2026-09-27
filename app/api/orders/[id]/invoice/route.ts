@@ -50,6 +50,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       name: order.customer_name ?? '',
       phone: order.customer_phone ?? '',
       address: order.delivery_address ?? '',
+      gstin: order.gst_number ?? ''
     },
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     items: order.order_items.map((item: any) => ({
