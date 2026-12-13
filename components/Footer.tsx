@@ -1,4 +1,3 @@
-import Image from "next/image";
 import Link from "next/link";
 import {
   FaFacebook,
@@ -65,13 +64,10 @@ export const Footer = () => {
         © {new Date().getFullYear()} Froodeo. All Rights Reserved.
       </p>
 
-    <Image
-      src="/fssai.png"
-      alt="FSSAI Certified"
-      width={224}
-      height={90}
-      className="mt-3 h-auto w-auto max-h-16 object-contain"
-    />
+      <h2 className="mt-4 text-xs text-gray-500">
+        Registration Number : 22725750000636
+      </h2>
+
     </div>
 
         {/* Company */}
