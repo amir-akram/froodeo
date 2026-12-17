@@ -1,16 +1,22 @@
+import { requireAdmin } from '@/lib/adminAuth';
 import { generateInvoicePdf } from '@/lib/generateInvoice';
+import { canAccessOrder } from '@/lib/orderAccess';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { NextRequest, NextResponse } from 'next/server';
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
+  const isAdmin = !(requireAdmin(req) instanceof NextResponse);
+  if (!isAdmin && !(await canAccessOrder(req, id))) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   const { data: order, error: orderError } = await supabaseAdmin
     .from('orders')
     .select('*, order_items(*, products(name))')
     .eq('id', id)
     .single();
-
   if (orderError || !order) {
     return NextResponse.json({ error: 'Order not found' }, { status: 404 });
   }
@@ -19,13 +25,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   let invoiceNumber = order.invoice_number as string | null;
   if (!invoiceNumber) {
-    const { data: numberResult, error: rpcError } = await supabaseAdmin.rpc('assign_invoice_number', {
-      p_order_id: order.id,
-    });
-    if (rpcError || !numberResult) {
+    const { data, error } = await supabaseAdmin.rpc('assign_invoice_number', { p_order_id: order.id });
+    if (error || !data) {
       return NextResponse.json({ error: 'Failed to assign invoice number' }, { status: 500 });
     }
-    invoiceNumber = numberResult;
+    invoiceNumber = data;
   }
 
   const pdfBytes = await generateInvoicePdf({
@@ -50,7 +54,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       name: order.customer_name ?? '',
       phone: order.customer_phone ?? '',
       address: order.delivery_address ?? '',
-      gstin: order.gst_number ?? ''
+      gstin: order.gst_number ?? '',
     },
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     items: order.order_items.map((item: any) => ({

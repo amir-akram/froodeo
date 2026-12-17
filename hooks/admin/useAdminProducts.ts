@@ -2,19 +2,20 @@ import { adminFetch } from '@/lib/adminApi';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export interface Product {
-    id: string;
-    category_id: string | null;
-    name: string;
-    description: string | null;
-    price: number;
-    image_url: string | null;
-    rating: number;
-    is_available: boolean;
-    is_featured: boolean;
-    loyalty_points: number;
-    stock_quantity: number | null;
-    max_order_quantity: number | null;
-    categories?: { id: string; name: string } | null;
+  id: string;
+  category_id: string | null;
+  name: string;
+  description: string | null;
+  price: number;
+  image_url: string | null;
+  rating: number;
+  is_available: boolean;
+  is_featured: boolean;
+  loyalty_points: number;
+  stock_quantity: number | null;
+  max_order_quantity: number | null;
+  prep_time_minutes: number;
+  categories?: { id: string; name: string } | null;
 }
 
 interface ProductFilters {
