@@ -1,5 +1,18 @@
-import { adminFetch } from '@/lib/adminApi';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+export type OrderStatus =
+  | 'pending' | 'confirmed' | 'preparing' | 'out_for_delivery' | 'delivered' | 'cancelled';
+
+export type PaymentStatus = 'created' | 'authorized' | 'captured' | 'failed' | 'refunded';
+export type CouponDiscountType = 'flat' | 'percentage';
+export type LoyaltyTransactionType = 'earn' | 'redeem' | 'adjustment';
+export type ReferralStatus = 'pending' | 'completed';
+
+export interface Category {
+  id: string;
+  name: string;
+  image_url: string | null;
+  sort_order: number;
+  is_active: boolean;
+}
 
 export interface Product {
   id: string;
@@ -11,69 +24,125 @@ export interface Product {
   rating: number;
   is_available: boolean;
   is_featured: boolean;
-  loyalty_points: number;
+  created_at: string;
   stock_quantity: number | null;
   max_order_quantity: number | null;
+  loyalty_points: number;
   prep_time_minutes: number;
-  categories?: { id: string; name: string } | null;
 }
 
-interface ProductFilters {
-  category_id?: string;
-  search?: string;
+export interface User {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  created_at: string;
+  phone_verified: boolean;
+  loyalty_points_balance: number;
+  referral_code: string | null;
+  referred_by: string | null;
 }
 
-const KEY = ['admin-products'];
-
-export function useAdminProducts(filters: ProductFilters = {}) {
-  const params = new URLSearchParams();
-  if (filters.category_id) params.set('category_id', filters.category_id);
-  params.set('available', 'false');
-
-  return useQuery({
-    queryKey: [...KEY, filters],
-    queryFn: () =>
-      adminFetch<{ data: Product[] }>(`/api/products?${params.toString()}`).then((r) => {
-        if (!filters.search) return r.data;
-        const q = filters.search.toLowerCase();
-        return r.data.filter((p) => p.name.toLowerCase().includes(q));
-      }),
-  });
+export interface Order {
+  id: string;
+  user_id: string | null;
+  status: OrderStatus;
+  subtotal: number;
+  delivery_charge: number;
+  tax_amount: number;
+  discount: number;
+  total: number;
+  delivery_address: string;
+  delivery_date: string | null;
+  delivery_time: string | null;
+  estimated_minutes: number | null;
+  estimated_ready_at: string | null;
+  razorpay_order_id: string | null;
+  created_at: string;
+  customer_name: string | null;
+  customer_phone: string | null;
+  payment_method: 'online' | 'cod';
+  points_earned: number;
+  points_redeemed: number;
+  points_discount: number;
+  coupon_id: string | null;
+  coupon_discount: number;
+  invoice_number: string | null;
+  gst_number: string | null;
 }
 
-export function useProduct(id: string | null) {
-  return useQuery({
-    queryKey: ['admin-product', id],
-    queryFn: () => adminFetch<{ data: Product }>(`/api/products/${id}`).then((r) => r.data),
-    enabled: !!id,
-  });
+export interface OrderItem {
+  id: string;
+  order_id: string;
+  product_id: string | null;
+  quantity: number;
+  unit_price: number;
+  total_price: number;
+  options: Record<string, unknown> | null;
+  created_at: string;
+  points_earned: number;
 }
 
-export function useCreateProduct() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (payload: Partial<Product>) =>
-      adminFetch<{ data: Product }>('/api/products', { method: 'POST', body: JSON.stringify(payload) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
-  });
+export interface Payment {
+  id: string;
+  order_id: string;
+  razorpay_payment_id: string | null;
+  razorpay_order_id: string;
+  razorpay_signature: string | null;
+  amount: number;
+  currency: string;
+  status: PaymentStatus;
+  method: string | null;
+  created_at: string;
 }
 
-export function useUpdateProduct() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, ...payload }: Partial<Product> & { id: string }) =>
-      adminFetch<{ data: Product }>(`/api/products/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
-    onSuccess: (_data, { id }) => {
-      qc.invalidateQueries({ queryKey: ['admin-product', id] });
-      return qc.invalidateQueries({ queryKey: KEY });
-    },
-  });
+export interface Coupon {
+  id: string;
+  code: string;
+  discount_type: CouponDiscountType;
+  discount_value: number;
+  max_discount_amount: number | null;
+  min_order_value: number;
+  usage_limit: number | null;
+  usage_limit_per_user: number;
+  used_count: number;
+  valid_from: string;
+  valid_until: string | null;
+  is_active: boolean;
+  created_at: string;
 }
 
-export function useDeleteProduct() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => adminFetch(`/api/products/${id}`, { method: 'DELETE' }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
-  });
+export interface LoyaltyTransaction {
+  id: string;
+  user_id: string;
+  order_id: string | null;
+  type: LoyaltyTransactionType;
+  points: number;
+  balance_after: number;
+  note: string | null;
+  created_at: string;
+}
+
+export interface Referral {
+  id: string;
+  referrer_id: string;
+  referred_id: string;
+  referral_code: string;
+  status: ReferralStatus;
+  reward_points: number;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface ServiceablePincode {
+  id: string;
+  pincode: string;
+  area_name: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface OrderWithItems extends Order {
+  order_items: (OrderItem & {
+    products: Pick<Product, 'name' | 'image_url'> | null;
+  })[];
 }

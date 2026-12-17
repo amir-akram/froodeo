@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 
 import { InvoiceDownloadButton } from '@/components/InvoiceDownloadButton';
@@ -6,7 +5,6 @@ import { OrderStatus } from '@/components/OrderStatus';
 import { ActionButton } from '@/components/ui/action-button';
 import { useOrder } from '@/hooks/useOrders';
 import { useParams, useRouter } from 'next/navigation';
-import { JSXElementConstructor, Key, ReactElement, ReactNode, ReactPortal } from 'react';
 
 export default function OrderConfirmationPage() {
   const { id } = useParams<{ id: string }>();
@@ -51,7 +49,7 @@ export default function OrderConfirmationPage() {
       <OrderStatus orderId={id} />
 
       <div className="bg-zinc-50 rounded-xl p-4 text-sm">
-        {order.order_items.map((item: { id: Key | null | undefined; products: { name: any; }; quantity: string | number | bigint | boolean | ReactElement<unknown, string | JSXElementConstructor<any>> | Iterable<ReactNode> | ReactPortal | Promise<string | number | bigint | boolean | ReactPortal | ReactElement<unknown, string | JSXElementConstructor<any>> | Iterable<ReactNode> | null | undefined> | null | undefined; total_price: string | number | bigint | boolean | ReactElement<unknown, string | JSXElementConstructor<any>> | Iterable<ReactNode> | ReactPortal | Promise<string | number | bigint | boolean | ReactPortal | ReactElement<unknown, string | JSXElementConstructor<any>> | Iterable<ReactNode> | null | undefined> | null | undefined; }) => (
+        {order.order_items.map((item) => (
           <div key={item.id} className="flex justify-between py-1">
             <span>
               {item.products?.name ?? 'Item'} × {item.quantity}
