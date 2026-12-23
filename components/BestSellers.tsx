@@ -9,7 +9,7 @@ export const BestSeller = () => {
 
   if (isLoading) {
     return (
-      <section className="w-full px-4 py-6 md:px-8">
+      <section className="w-full px-4 py-6 md:px-8  bg-black">
         <h2 className="text-xl md:text-2xl font-bold text-black mb-4">Best Sellers</h2>
         <div className="flex gap-4 overflow-x-auto">
           {[...Array(4)].map((_, i) => (
@@ -26,7 +26,7 @@ export const BestSeller = () => {
   if (error || !products || products.length === 0) return null;
 
   return (
-    <section className="w-full px-4 py-6 md:px-8">
+    <section className="w-full px-4 py-6 md:px-8  bg-black">
       <div className="flex flex-row items-center justify-between mb-4">
         <h2 className="text-xl md:text-2xl font-bold text-black">Best Sellers</h2>
         <Link

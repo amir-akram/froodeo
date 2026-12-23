@@ -10,7 +10,7 @@ export const Category = () => {
 
   if (isLoading) {
     return (
-      <section className="w-full px-4 py-6 md:px-8">
+      <section className="w-full px-4 py-6 md:px-8  bg-black">
         <h2 className="text-xl md:text-2xl font-bold text-black mb-4">Shop by Category</h2>
         <div className="grid grid-cols-3 md:grid-cols-6 gap-3 md:gap-4">
           {[...Array(6)].map((_, i) => (
@@ -24,7 +24,7 @@ export const Category = () => {
   if (error || !categories || categories.length === 0) return null;
 
   return (
-    <section className="w-full px-4 py-6 md:px-8">
+    <section className="w-full px-4 py-6 md:px-8  bg-black">
       <div className="flex flex-row items-center justify-between mb-4">
         <h2 className="text-xl md:text-2xl font-bold text-black">Shop by Category</h2>
         <Link
