@@ -1,7 +1,7 @@
 import { Order, OrderWithItems } from '@/app/api/types';
 import { apiFetch } from '@/context/AuthContext';
 import { orderScopedFetch } from '@/lib/orderFetch';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 
 const API_URL = '/api/orders';
 
@@ -16,8 +16,6 @@ interface CreateOrderPayload {
   items: Array<{ product_id: string; quantity: number }>;
   delivery_address: string;
   delivery_pincode: string;
-  delivery_date?: string;
-  delivery_time?: string;
   payment_method?: 'online' | 'cod';
   coupon_code?: string;
   idempotency_key: string;
@@ -31,7 +29,6 @@ interface CreateOrderResponse {
 }
 
 export function useCreateOrder() {
-  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (body: CreateOrderPayload) => {
       const res = await apiFetch(API_URL, { method: 'POST', body: JSON.stringify(body) });
@@ -39,15 +36,12 @@ export function useCreateOrder() {
       if (!res.ok) throw new Error(json.error || 'Failed to create order');
       return json as CreateOrderResponse;
     },
-    onSuccess: ({ data: newOrder, orderToken }) => {
-      queryClient.setQueryData(orderKeys.detail(newOrder.id), newOrder);
-      sessionStorage.setItem(`order_token_${newOrder.id}`, orderToken);
+    onSuccess: ({ data, orderToken }) => {
+      sessionStorage.setItem(`order_token_${data.id}`, orderToken);
     },
   });
 }
 
-// Returns OrderWithItems, not plain Order — GET /api/orders/:id always
-// joins order_items(*, products(name, image_url)) into its response.
 export function useOrder(id: string) {
   return useQuery({
     queryKey: orderKeys.detail(id),
@@ -58,5 +52,7 @@ export function useOrder(id: string) {
       return json.data as OrderWithItems;
     },
     enabled: !!id,
+    refetchInterval: (query) =>
+      ['delivered', 'cancelled'].includes(query.state.data?.status ?? '') ? false : 20_000,
   });
 }

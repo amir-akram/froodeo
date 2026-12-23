@@ -52,7 +52,7 @@ export function CouponModal({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md max-h-[85vh] sm:max-h-[32rem] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white shadow-2xl"
+        className="w-full sm:max-w-md max-h-[85vh] sm:max-h-128 flex flex-col rounded-t-2xl sm:rounded-2xl bg-white shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4 shrink-0">
           <h2 className="text-base font-semibold text-black">Apply Coupon</h2>

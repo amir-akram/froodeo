@@ -1,5 +1,6 @@
 'use client';
 
+import { orderScopedFetch } from '@/lib/orderFetch';
 import { Download, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -11,10 +12,9 @@ export function InvoiceDownloadButton({ orderId }: { orderId: string }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/orders/${orderId}/invoice`);
+      const res = await orderScopedFetch(orderId, `/api/orders/${orderId}/invoice`);
       if (!res.ok) throw new Error('Failed to generate invoice');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(await res.blob());
       const a = document.createElement('a');
       a.href = url;
       a.download = `invoice-${orderId}.pdf`;

@@ -1,6 +1,6 @@
 import { getUserFromRequest } from '@/lib/auth';
 import { recordCouponRedemption, validateCoupon } from '@/lib/coupon';
-import { computeDeliveryCharge, computeTax, getDeliverySettings, getEarliestDeliveryDate } from '@/lib/deliverySettings';
+import { computeDeliveryChargeForPincode, computeTax, getDeliverySettings } from '@/lib/deliverySettings';
 import { awardLoyaltyPoints } from '@/lib/loyalty';
 import { signOrderToken } from '@/lib/orderToken';
 import { completeReferralIfEligible } from '@/lib/referrel';
@@ -9,135 +9,84 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 
-interface OrderItemInput {
-  product_id: string;
-  quantity: number;
+interface OrderInput {
+  customer_name: string;
+  customer_phone: string;
+  items: { product_id: string; quantity: number }[];
+  delivery_address: string;
+  delivery_pincode: string;
+  payment_method?: 'online' | 'cod';
+  coupon_code?: string;
+  idempotency_key: string;
+  need_invoice?: boolean;
+  gst_number?: string;
 }
 
+const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
+const tokenFor = (orderId: string) => signOrderToken({ order_id: orderId, guest_id: crypto.randomUUID() });
+
 export async function POST(request: NextRequest) {
-  const body = await request.json();
   const {
-    customer_name,
-    customer_phone,
-    items,
-    delivery_address,
-    delivery_pincode,
-    delivery_date,
-    delivery_time,
-    payment_method,
-    coupon_code,
-    idempotency_key,
-    need_invoice,
-    gst_number,
-  } = body as {
-    customer_name: string;
-    customer_phone: string;
-    items: OrderItemInput[];
-    delivery_address: string;
-    delivery_pincode: string;
-    delivery_date?: string;
-    delivery_time?: string;
-    payment_method?: 'online' | 'cod';
-    coupon_code?: string;
-    idempotency_key: string;
-    need_invoice?: boolean;
-    gst_number?: string;
-  };
+    customer_name, customer_phone, items, delivery_address, delivery_pincode,
+    payment_method, coupon_code, idempotency_key, need_invoice, gst_number,
+  } = (await request.json()) as OrderInput;
 
-  if (!customer_name?.trim() || !customer_phone?.trim()) {
-    return NextResponse.json({ error: 'customer_name and customer_phone are required' }, { status: 400 });
-  }
-  if (!/^[6-9]\d{9}$/.test(customer_phone.trim())) {
-    return NextResponse.json({ error: 'Invalid Indian phone number' }, { status: 400 });
-  }
-  if (!delivery_address?.trim()) {
-    return NextResponse.json({ error: 'delivery_address is required' }, { status: 400 });
-  }
-  if (!idempotency_key?.trim()) {
-    return NextResponse.json({ error: 'idempotency_key is required' }, { status: 400 });
-  }
-  if (!Array.isArray(items) || items.length === 0) {
-    return NextResponse.json({ error: 'items must be a non-empty array' }, { status: 400 });
-  }
+  if (!customer_name?.trim() || !customer_phone?.trim()) return fail('customer_name and customer_phone are required');
+  if (!/^[6-9]\d{9}$/.test(customer_phone.trim())) return fail('Invalid Indian phone number');
+  if (!delivery_address?.trim()) return fail('delivery_address is required');
+  if (!idempotency_key?.trim()) return fail('idempotency_key is required');
+  if (!Array.isArray(items) || items.length === 0) return fail('items must be a non-empty array');
 
-  // Double-submit guard
   const { data: existingOrder } = await supabaseAdmin
     .from('orders')
     .select('*')
-    .eq('idempotency_key', idempotency_key)
+    .eq('idempotency_key', idempotency_key.trim())
     .maybeSingle();
-
   if (existingOrder) {
-    const orderToken = signOrderToken({ order_id: existingOrder.id, guest_id: crypto.randomUUID() });
-    return NextResponse.json({ data: existingOrder, orderToken }, { status: 200 });
+    return NextResponse.json({ data: existingOrder, orderToken: tokenFor(existingOrder.id) });
   }
 
-  if (!delivery_pincode) {
-    return NextResponse.json({ error: 'delivery_pincode is required' }, { status: 400 });
-  }
+  if (!delivery_pincode) return fail('delivery_pincode is required');
   const { serviceable } = await isPincodeServiceable(delivery_pincode);
-  if (!serviceable) {
-    return NextResponse.json({ error: "Sorry, we don't deliver to this pincode yet" }, { status: 400 });
-  }
+  if (!serviceable) return fail("Sorry, we don't deliver to this pincode yet");
 
   const settings = await getDeliverySettings();
+  if (!settings.is_accepting_orders) return fail("We're not accepting orders right now");
 
-  // #3 — Pre-booking: force delivery date to the earliest allowed date
-  // (today + min_lead_days). Never trust a client-supplied date for this.
-  const earliestDate = getEarliestDeliveryDate(settings);
-  const finalDeliveryDate =
-    !delivery_date || delivery_date < earliestDate ? earliestDate : delivery_date;
+  const method = payment_method === 'cod' ? 'cod' : 'online';
+  const phone = customer_phone.trim();
 
-  const method: 'online' | 'cod' = payment_method === 'cod' ? 'cod' : 'online';
-  const normalizedPhone = customer_phone.trim();
-
-  const productIds = items.map((i) => i.product_id);
   const { data: products, error: productsError } = await supabaseAdmin
     .from('products')
-    .select('id, price, is_available, stock_quantity')
-    .in('id', productIds);
-
-  if (productsError) {
-    return NextResponse.json({ error: productsError.message }, { status: 500 });
-  }
+    .select('id, price, is_available, stock_quantity, max_order_quantity, prep_time_minutes')
+    .in('id', items.map((i) => i.product_id));
+  if (productsError) return fail(productsError.message, 500);
 
   const productMap = new Map(products?.map((p) => [p.id, p]));
-
   let subtotal = 0;
-  const orderItemsToInsert: {
-    product_id: string;
-    quantity: number;
-    unit_price: number;
-    total_price: number;
-  }[] = [];
+  let prepMinutes = 0;
+  const orderItems: { product_id: string; quantity: number; unit_price: number; total_price: number }[] = [];
 
   for (const item of items) {
     const product = productMap.get(item.product_id);
-    if (!product) {
-      return NextResponse.json({ error: `Product not found: ${item.product_id}` }, { status: 400 });
+    if (!product) return fail(`Product not found: ${item.product_id}`);
+    if (!product.is_available) return fail(`Product no longer available: ${item.product_id}`);
+    if (!Number.isInteger(item.quantity) || item.quantity <= 0) return fail('Invalid quantity');
+    if (product.max_order_quantity != null && item.quantity > product.max_order_quantity) {
+      return fail(`Maximum ${product.max_order_quantity} allowed per order for this item`);
     }
-    if (!product.is_available) {
-      return NextResponse.json({ error: `Product no longer available: ${item.product_id}` }, { status: 400 });
-    }
-    if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
-      return NextResponse.json({ error: 'Invalid quantity' }, { status: 400 });
-    }
-    // #7 — Quantity limits. stock_quantity === null means unlimited.
     if (product.stock_quantity !== null && item.quantity > product.stock_quantity) {
-      return NextResponse.json(
-        {
-          error:
-            product.stock_quantity === 0
-              ? `Out of stock: ${item.product_id}`
-              : `Only ${product.stock_quantity} left in stock for this item`,
-        },
-        { status: 400 }
+      return fail(
+        product.stock_quantity === 0
+          ? `Out of stock: ${item.product_id}`
+          : `Only ${product.stock_quantity} left in stock for this item`
       );
     }
 
     const totalPrice = product.price * item.quantity;
     subtotal += totalPrice;
-    orderItemsToInsert.push({
+    prepMinutes = Math.max(prepMinutes, product.prep_time_minutes);
+    orderItems.push({
       product_id: item.product_id,
       quantity: item.quantity,
       unit_price: product.price,
@@ -145,40 +94,26 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // #4 — Delivery fee now driven by admin settings, not hardcoded.
-  const deliveryCharge = computeDeliveryCharge(subtotal, settings);
-  const discount = 0;
-
+  const deliveryCharge = await computeDeliveryChargeForPincode(subtotal, settings, delivery_pincode);
   const callerUser = getUserFromRequest(request);
 
-  // Coupon redemption limits are enforced per phone number (guest
-  // checkouts rarely have a user_id) — pass it through so validateCoupon
-  // can check "has this number already used this coupon".
   let couponDiscount = 0;
-  let appliedCouponId: string | null = null;
+  let couponId: string | null = null;
   if (coupon_code?.trim()) {
-    const result = await validateCoupon(coupon_code, subtotal, callerUser?.sub ?? null, normalizedPhone);
-    if (!result.valid) {
-      return NextResponse.json({ error: result.error }, { status: 400 });
-    }
+    const result = await validateCoupon(coupon_code, subtotal, callerUser?.sub ?? null, phone);
+    if (!result.valid) return fail(result.error!);
     couponDiscount = result.discountAmount!;
-    appliedCouponId = result.coupon!.id;
+    couponId = result.coupon!.id;
   }
 
-  // #5 — tax charged on (subtotal - coupon discount), before delivery fee.
-  const taxableAmount = Math.max(0, subtotal - couponDiscount);
-  const taxAmount = computeTax(taxableAmount, settings);
-
-  const total = subtotal + deliveryCharge + taxAmount - discount - couponDiscount;
-  const initialStatus = method === 'cod' ? 'confirmed' : 'pending';
+  const taxAmount = computeTax(Math.max(0, subtotal - couponDiscount), settings);
+  const total = subtotal + deliveryCharge + taxAmount - couponDiscount;
 
   let invoiceNumber: string | null = null;
   if (need_invoice) {
-    const { data: seqVal, error: seqError } = await supabaseAdmin.rpc('nextval', { seq: 'invoice_number_seq' });
-    if (seqError) {
-      return NextResponse.json({ error: `Failed to generate invoice number: ${seqError.message}` }, { status: 500 });
-    }
-    invoiceNumber = `INV-${new Date().getFullYear()}-${seqVal}`;
+    const { data: seq, error } = await supabaseAdmin.rpc('nextval', { seq: 'invoice_number_seq' });
+    if (error) return fail(`Failed to generate invoice number: ${error.message}`, 500);
+    invoiceNumber = `INV-${new Date().getFullYear()}-${seq}`;
   }
 
   const { data: order, error: orderError } = await supabaseAdmin
@@ -186,65 +121,60 @@ export async function POST(request: NextRequest) {
     .insert({
       user_id: callerUser?.sub ?? null,
       customer_name: customer_name.trim(),
-      customer_phone: normalizedPhone,
-      status: initialStatus,
+      customer_phone: phone,
+      status: method === 'cod' ? 'confirmed' : 'pending',
       payment_method: method,
       subtotal,
       delivery_charge: deliveryCharge,
       tax_amount: taxAmount,
-      discount,
-      coupon_id: appliedCouponId,
+      discount: 0,
+      coupon_id: couponId,
       coupon_discount: couponDiscount,
       total,
       delivery_address: delivery_address.trim(),
-      delivery_date: finalDeliveryDate,
-      delivery_time: delivery_time || null,
+      estimated_minutes: prepMinutes + settings.delivery_minutes,
       idempotency_key: idempotency_key.trim(),
       invoice_number: invoiceNumber,
+      gst_number: need_invoice && gst_number?.trim() ? gst_number.trim() : null,
     })
     .select()
     .single();
-
-  if (orderError || !order) {
-    return NextResponse.json({ error: orderError?.message || 'Failed to create order' }, { status: 500 });
-  }
+  if (orderError || !order) return fail(orderError?.message || 'Failed to create order', 500);
 
   const { error: itemsError } = await supabaseAdmin
     .from('order_items')
-    .insert(orderItemsToInsert.map((item) => ({ ...item, order_id: order.id })));
-
+    .insert(orderItems.map((item) => ({ ...item, order_id: order.id })));
   if (itemsError) {
     await supabaseAdmin.from('orders').delete().eq('id', order.id);
-    return NextResponse.json({ error: itemsError.message }, { status: 500 });
+    return fail(itemsError.message, 500);
   }
 
-  // #7 — Decrement stock for items with a limited quantity.
-  for (const item of orderItemsToInsert) {
-    const product = productMap.get(item.product_id);
-    if (product && product.stock_quantity !== null) {
-      await supabaseAdmin
-        .from('products')
-        .update({ stock_quantity: Math.max(0, product.stock_quantity - item.quantity) })
-        .eq('id', item.product_id);
-    }
+  const { error: stockError } = await supabaseAdmin.rpc('decrement_stock_for_order', {
+    items: orderItems.map((i) => ({ product_id: i.product_id, quantity: i.quantity })),
+  });
+  if (stockError) {
+    await supabaseAdmin.from('order_items').delete().eq('order_id', order.id);
+    await supabaseAdmin.from('orders').delete().eq('id', order.id);
+    const match = /INSUFFICIENT_STOCK:([^:]+):(\d+)/.exec(stockError.message ?? '');
+    const message = !match
+      ? 'One or more items are no longer available in the requested quantity'
+      : match[2] === '0'
+      ? `Out of stock: ${match[1]}`
+      : `Only ${match[2]} left in stock for this item`;
+    return fail(message, 409);
   }
 
-  if (appliedCouponId) {
-    await recordCouponRedemption(appliedCouponId, callerUser?.sub ?? null, normalizedPhone, order.id, couponDiscount);
+  if (couponId) {
+    await recordCouponRedemption(couponId, callerUser?.sub ?? null, phone, order.id, couponDiscount);
   }
-
   if (method === 'cod') {
     await awardLoyaltyPoints(order.id);
-  }
-  if (method === 'cod' && callerUser?.sub) {
-    await completeReferralIfEligible(callerUser.sub);
+    if (callerUser?.sub) await completeReferralIfEligible(callerUser.sub);
   }
 
-  const orderToken = signOrderToken({ order_id: order.id, guest_id: crypto.randomUUID() });
-
-  return NextResponse.json({ data: order, orderToken }, { status: 201 });
+  return NextResponse.json({ data: order, orderToken: tokenFor(order.id) }, { status: 201 });
 }
 
 export async function GET() {
-  return NextResponse.json({ error: 'Not available' }, { status: 405 });
+  return fail('Not available', 405);
 }

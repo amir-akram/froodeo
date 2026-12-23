@@ -1,3 +1,4 @@
+// hooks/admin/useAdminPincodes.ts
 import { adminFetch } from '@/lib/adminApi';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -6,6 +7,8 @@ export interface Pincode {
   pincode: string;
   area_name: string | null;
   is_active: boolean;
+  distance_km: number | null;
+  delivery_charge_override: number | null;
 }
 
 const KEY = ['admin-pincodes'];

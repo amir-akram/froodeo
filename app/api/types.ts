@@ -26,7 +26,9 @@ export interface Product {
   is_featured: boolean;
   created_at: string;
   stock_quantity: number | null;
+  max_order_quantity: number | null;
   loyalty_points: number;
+  prep_time_minutes: number;
 }
 
 export interface User {
@@ -52,6 +54,8 @@ export interface Order {
   delivery_address: string;
   delivery_date: string | null;
   delivery_time: string | null;
+  estimated_minutes: number | null;
+  estimated_ready_at: string | null;
   razorpay_order_id: string | null;
   created_at: string;
   customer_name: string | null;
@@ -63,6 +67,7 @@ export interface Order {
   coupon_id: string | null;
   coupon_discount: number;
   invoice_number: string | null;
+  gst_number: string | null;
 }
 
 export interface OrderItem {

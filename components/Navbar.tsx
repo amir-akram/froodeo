@@ -3,6 +3,7 @@
 import { useCart } from "@/lib/cart-context";
 import Link from "next/link";
 import CartIcon from "./ui/cart-icon";
+import { Logo } from "./Logo";
 
 const NavbarItem = [
     { name: "Home", href: "/" },
@@ -16,16 +17,10 @@ export const Navbar = () => {
     const { totalItems } = useCart();
 
     return (
-        <div className="flex flex-row justify-between items-center w-full h-16 px-4 md:px-8 bg-black absolute top-0 left-0 right-0 z-50">
-            <Link href="/" className="flex flex-col leading-none shrink-0">
-                <span className="text-2xl md:text-3xl font-extrabold text-orange-500 tracking-wide">
-                    FROODEO
-                </span>
-                <span className="text-[10px] md:text-xs text-white/70 tracking-wide">
-                    Royal Taste, Real Price
-                </span>
-            </Link>
-
+      <div className="flex flex-row justify-between items-center w-full h-16 px-4 md:px-8 bg-black absolute top-0 left-0 right-0 z-50">
+        <Link href="/" className="flex items-center shrink-0" aria-label="Froodeo home">
+            <Logo className="h-6 w-auto md:h-7" aria-hidden="true" />
+        </Link>
             <div className="hidden md:flex flex-row items-center gap-8">
                 {NavbarItem.map((item) => (
                     <Link

@@ -4,7 +4,7 @@ import { ProductFormDialog } from '@/components/admin/ProductFormDialog';
 import { TableSkeleton } from '@/components/admin/Skeleton';
 import { EmptyState, ErrorState } from '@/components/admin/StateViews';
 import { useAdminCategories } from '@/hooks/admin/useAdminCategories';
-import { Product, useAdminProducts, useDeleteProduct } from '@/hooks/admin/useAdminProducts';
+import { Product, useAdminProducts, useDeleteProduct, useUpdateProduct } from '@/hooks/admin/useAdminProducts';
 import { Package, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -13,6 +13,7 @@ export default function ProductsPage() {
   const { data: categories } = useAdminCategories();
   const { data: products, isLoading, isError, refetch } = useAdminProducts({ category_id: categoryId || undefined });
   const deleteProduct = useDeleteProduct();
+  const updateProduct = useUpdateProduct();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -24,6 +25,10 @@ export default function ProductsPage() {
   const openEdit = (product: Product) => {
     setEditingProduct(product);
     setDialogOpen(true);
+  };
+
+  const toggleAvailability = (product: Product) => {
+    updateProduct.mutate({ id: product.id, is_available: !product.is_available });
   };
 
   return (
@@ -49,7 +54,8 @@ export default function ProductsPage() {
         ))}
       </div>
 
-      {isLoading && <TableSkeleton rows={6} cols={5} />}
+      {updateProduct.isError && <p className="text-sm text-red-400">Couldn&apos;t save the change. Please try again.</p>}
+      {isLoading && <TableSkeleton rows={6} cols={6} />}
       {isError && <ErrorState message="Failed to load products" onRetry={refetch} />}
 
       {products && products.length === 0 && (
@@ -71,13 +77,14 @@ export default function ProductsPage() {
       )}
 
       {products && products.length > 0 && (
-        <div className="overflow-hidden rounded-lg border border-zinc-800">
+        <div className="overflow-x-auto rounded-lg border border-zinc-800">
           <table className="w-full text-sm">
             <thead className="bg-zinc-900 text-zinc-500">
               <tr>
                 <th className="px-4 py-2 text-left font-medium">Name</th>
                 <th className="px-4 py-2 text-left font-medium">Category</th>
                 <th className="px-4 py-2 text-left font-medium">Price</th>
+                <th className="px-4 py-2 text-left font-medium">Prep (min)</th>
                 <th className="px-4 py-2 text-left font-medium">Status</th>
                 <th className="px-4 py-2 text-right font-medium">Actions</th>
               </tr>
@@ -98,15 +105,26 @@ export default function ProductsPage() {
                   <td className="px-4 py-3 text-zinc-400">{product.categories?.name ?? '—'}</td>
                   <td className="px-4 py-3 tabular-nums">₹{product.price}</td>
                   <td className="px-4 py-3">
-                    <span
+                    <PrepTimeInput
+                      key={product.prep_time_minutes}
+                      value={product.prep_time_minutes}
+                      label={`Prep time for ${product.name}`}
+                      onSave={(prep_time_minutes) => updateProduct.mutate({ id: product.id, prep_time_minutes })}
+                    />
+                  </td>
+                  <td className="px-4 py-3">
+                    <button
+                      onClick={() => toggleAvailability(product)}
+                      disabled={updateProduct.isPending}
+                      title="Click to toggle"
                       className={
                         product.is_available
-                          ? 'rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-400'
-                          : 'rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-500'
+                          ? 'rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-50'
+                          : 'rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-500 hover:bg-zinc-700 disabled:opacity-50'
                       }
                     >
-                      {product.is_available ? 'Available' : 'Unavailable'}
-                    </span>
+                      {product.is_available ? 'Available' : 'Sold out'}
+                    </button>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
@@ -135,6 +153,32 @@ export default function ProductsPage() {
 
       <ProductFormDialog open={dialogOpen} onOpenChange={setDialogOpen} product={editingProduct} />
     </div>
+  );
+}
+
+function PrepTimeInput({ value, label, onSave }: { value: number; label: string; onSave: (v: number) => void }) {
+  const [draft, setDraft] = useState(String(value));
+
+  const save = () => {
+    const next = Number(draft);
+    if (draft === '' || !Number.isInteger(next) || next < 0) {
+      setDraft(String(value));
+      return;
+    }
+    if (next !== value) onSave(next);
+  };
+
+  return (
+    <input
+      type="number"
+      min={0}
+      aria-label={label}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      className="w-20 rounded-md border border-zinc-800 bg-transparent px-2 py-1 text-sm tabular-nums outline-none focus:border-zinc-500"
+    />
   );
 }
 

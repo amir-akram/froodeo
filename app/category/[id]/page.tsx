@@ -5,39 +5,60 @@ import { useCategory } from "@/hooks/useCategories";
 import { useProducts } from "@/hooks/useProducts";
 import { useParams } from "next/navigation";
 
+const GRID = "grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-3 lg:grid-cols-4";
+const STATE = "rounded-3xl bg-zinc-900 px-6 py-12 text-center text-sm ring-1 ring-inset ring-white/10";
+
 export default function CategoryPage() {
   const { id } = useParams<{ id: string }>();
   const { data: category } = useCategory(id);
-  const { data: products, isLoading, error } = useProducts({ category_id: id, available: true });
+  const { data: products, isLoading, error } = useProducts({ category_id: id, available: false });
 
   return (
-    <div className="flex flex-col min-h-screen bg-zinc-50">
-
-      <div className="max-w-6xl mx-auto w-full px-4 pt-24 pb-8 flex-1">
-        <h1 className="text-2xl font-bold text-black mb-6">{category?.name ?? 'Category'}</h1>
+    <div className="flex min-h-screen flex-col bg-black">
+      {/* pt-[72px] = 64px navbar + 8px gap */}
+      <main className="mx-auto w-full max-w-6xl flex-1 px-3 pb-6 pt-8 md:px-6">
+        <div className="mb-3 flex h-8 items-center px-1">
+          {category ? (
+            <h1 className="truncate text-xl font-semibold tracking-tight text-white md:text-2xl">
+              {category.name}
+            </h1>
+          ) : (
+            <div className="h-6 w-32 animate-pulse rounded-full bg-zinc-900 motion-reduce:animate-none" />
+          )}
+        </div>
 
         {isLoading && (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {[...Array(8)].map((_, i) => (
-              <div key={i} className="aspect-square bg-zinc-100 rounded-xl animate-pulse" />
+          <div className={GRID} aria-busy="true">
+            {Array.from({ length: 8 }, (_, i) => (
+              <div key={i} className="animate-pulse overflow-hidden rounded-3xl bg-zinc-900 motion-reduce:animate-none">
+                <div className="aspect-square bg-zinc-800" />
+                <div className="flex h-10 items-center justify-between px-3">
+                  <div className="h-2 w-1/2 rounded-full bg-zinc-800" />
+                  <div className="h-2 w-8 rounded-full bg-zinc-800" />
+                </div>
+              </div>
             ))}
           </div>
         )}
 
-        {error && <div className="text-center py-12 text-red-600">Failed to load products.</div>}
-
-        {!isLoading && !error && (!products || products.length === 0) && (
-          <div className="text-center py-12 text-black/60">No items in this category yet.</div>
+        {!isLoading && error && (
+          <div className={`${STATE} text-red-400`} role="alert">
+            Failed to load products. Please try again.
+          </div>
         )}
 
-        {!isLoading && products && products.length > 0 && (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+        {!isLoading && !error && !products?.length && (
+          <div className={`${STATE} text-white/60`}>No items in this category yet.</div>
+        )}
+
+        {!isLoading && !error && !!products?.length && (
+          <div className={GRID}>
             {products.map((product) => (
               <ProductCard key={product.id} product={product} />
             ))}
           </div>
         )}
-      </div>
+      </main>
     </div>
   );
 }

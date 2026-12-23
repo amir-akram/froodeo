@@ -1,4 +1,3 @@
-import Image from "next/image";
 import Link from "next/link";
 import {
   FaFacebook,
@@ -7,6 +6,7 @@ import {
   FaPhoneAlt,
   FaWhatsapp
 } from "react-icons/fa";
+import { Logo } from "./Logo";
 
 const CompanyInfo = [
   { name: "About Us", href: "/about" },
@@ -50,11 +50,7 @@ export const Footer = () => {
     {/* Logo & Tagline */}
     <div className="flex flex-col items-center text-center gap-2">
       <div className="flex items-center gap-1">
-        <span className="text-2xl">🔥</span>
-
-        <h2 className="text-2xl font-extrabold tracking-wide text-orange-500">
-          FROODEO
-        </h2>
+            <Logo className="h-6 w-auto md:h-7" aria-hidden="true" />
       </div>
 
       <p className="text-sm text-gray-300">
@@ -65,13 +61,10 @@ export const Footer = () => {
         © {new Date().getFullYear()} Froodeo. All Rights Reserved.
       </p>
 
-    <Image
-      src="/fssai.png"
-      alt="FSSAI Certified"
-      width={224}
-      height={90}
-      className="mt-3 h-auto w-auto max-h-16 object-contain"
-    />
+      <h2 className="mt-4 text-xs text-gray-500">
+        Registration Number : 22725750000636
+      </h2>
+
     </div>
 
         {/* Company */}

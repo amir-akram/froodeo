@@ -1,4 +1,4 @@
-import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { adminFetch } from '@/lib/adminApi';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export interface InvoiceSettings {
@@ -22,27 +22,18 @@ export interface InvoiceSettings {
 export function useInvoiceSettings() {
   return useQuery({
     queryKey: ['admin', 'invoice-settings'],
-    queryFn: async () => {
-      const { data, error } = await supabaseAdmin.from('invoice_settings').select('*').eq('id', 1).single();
-      if (error) throw error;
-      return data as InvoiceSettings;
-    },
+    queryFn: () => adminFetch<{ data: InvoiceSettings }>('/api/admin/invoice-settings').then((r) => r.data),
   });
 }
 
 export function useUpdateInvoiceSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (updates: Partial<InvoiceSettings>) => {
-      const { data, error } = await supabaseAdmin
-        .from('invoice_settings')
-        .update(updates)
-        .eq('id', 1)
-        .select()
-        .single();
-      if (error) throw error;
-      return data;
-    },
+    mutationFn: (updates: Partial<InvoiceSettings>) =>
+      adminFetch<{ data: InvoiceSettings }>('/api/admin/invoice-settings', {
+        method: 'PUT',
+        body: JSON.stringify(updates),
+      }).then((r) => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'invoice-settings'] }),
   });
 }

@@ -32,6 +32,11 @@ export function ProductFormDialog({
     is_featured: false,
   });
 
+  // Kept separate from `form` since it toggles whether max_order_quantity
+  // is null or a number — cleaner than juggling that inside the numeric field.
+  const [hasOrderLimit, setHasOrderLimit] = useState(false);
+  const [maxOrderQuantity, setMaxOrderQuantity] = useState(5);
+
   useEffect(() => {
     if (open) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -45,6 +50,8 @@ export function ProductFormDialog({
         is_available: product?.is_available ?? true,
         is_featured: product?.is_featured ?? false,
       });
+      setHasOrderLimit(product?.max_order_quantity != null);
+      setMaxOrderQuantity(product?.max_order_quantity ?? 5);
       mutation.reset();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -52,7 +59,11 @@ export function ProductFormDialog({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = { ...form, category_id: form.category_id || null };
+    const payload = {
+      ...form,
+      category_id: form.category_id || null,
+      max_order_quantity: hasOrderLimit ? maxOrderQuantity : null,
+    };
     const onSuccess = () => onOpenChange(false);
 
     if (isEditing) {
@@ -115,6 +126,28 @@ export function ProductFormDialog({
         <Field label="Image URL">
           <FormInput value={form.image_url} onChange={(e) => setForm((f) => ({ ...f, image_url: e.target.value }))} />
         </Field>
+
+        <div className="rounded-md border border-zinc-800 p-3 space-y-2">
+          <label className="flex items-center gap-2 text-sm text-zinc-300">
+            <input
+              type="checkbox"
+              checked={hasOrderLimit}
+              onChange={(e) => setHasOrderLimit(e.target.checked)}
+            />
+            Limit quantity per order
+          </label>
+          {hasOrderLimit && (
+            <FormInput
+              type="number"
+              min={1}
+              value={maxOrderQuantity}
+              onChange={(e) => setMaxOrderQuantity(Math.max(1, Number(e.target.value)))}
+            />
+          )}
+          <p className="text-xs text-zinc-500">
+            Caps how many units one customer can buy in a single order — separate from stock count.
+          </p>
+        </div>
 
         <div className="flex gap-6">
           <label className="flex items-center gap-2 text-sm text-zinc-300">
