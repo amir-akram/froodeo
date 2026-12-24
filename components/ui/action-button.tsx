@@ -1,4 +1,3 @@
-// components/ui/action-button.tsx
 'use client';
 
 import { cn } from '@/lib/utils';
@@ -9,6 +8,7 @@ interface ActionButtonProps {
   onAction: () => Promise<void>;
   idleLabel: React.ReactNode;
   loadingLabel?: React.ReactNode;
+  successLabel?: React.ReactNode;
   successTitle: string;
   successDescription?: string;
   toastVariant?: 'success' | 'error' | 'warning' | 'info';
@@ -24,6 +24,7 @@ export function ActionButton({
   onAction,
   idleLabel,
   loadingLabel = 'Processing...',
+  successLabel,
   successTitle,
   successDescription,
   toastVariant = 'success',
@@ -150,7 +151,7 @@ export function ActionButton({
         {status === 'success' ? (
           <>
             <CheckIcon />
-            {successTitle}
+            {successLabel ?? successTitle}
           </>
         ) : isBusy ? (
           loadingLabel

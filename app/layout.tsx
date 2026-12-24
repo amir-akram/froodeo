@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Manrope, Poppins } from "next/font/google";
 import "./globals.css";
+import { CartBar } from "@/components/CartBar";
 
 const poppinsHeading = Poppins({
   subsets: ["latin"],
@@ -48,7 +49,8 @@ export default function RootLayout({
         <AuthProvider>
         <QueryProvider>
           <CartProvider>
-            <CouponProvider>
+              <CouponProvider>
+                <CartBar/>
               <SiteChrome>{children}</SiteChrome>
             </CouponProvider>
           </CartProvider>
