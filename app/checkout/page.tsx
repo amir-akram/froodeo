@@ -2,7 +2,6 @@
 
 import { CouponModal } from '@/components/CouponModal';
 import { ActionButton } from '@/components/ui/action-button';
-import { AnimatedMinus, AnimatedPlus } from '@/components/ui/animted-icons';
 import { useCouponContext } from '@/context/CouponContext';
 import { useValidateCoupon } from '@/hooks/useCoupon';
 import { usePublicDeliverySettings } from '@/hooks/useDeliverySettings';
@@ -10,153 +9,134 @@ import { useCreateOrder } from '@/hooks/useOrders';
 import { useCheckPincode } from '@/hooks/usePincodes';
 import { useRazorpayPayment } from '@/hooks/useRazorpayPayment';
 import { useCart } from '@/lib/cart-context';
-import { simulateDelay } from '@/lib/simulate-display';
-import { ChevronDown, FileText, MapPin, Tag, Wallet } from 'lucide-react';
+import { ChevronRight, Minus, Plus, Tag } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-type PaymentMethod = 'online' | 'cod';
+const CUSTOMER_KEY = 'froodeo_customer';
+const PINCODE_KEY = 'froodeo_checked_pincode';
 
-interface PincodeQuote {
-  serviceable: boolean;
-  area_name: string | null;
-  delivery_charge_override: number | null;
-}
+const SECTION = 'border-b border-white/10 py-6';
+const TITLE = 'mb-3 text-sm font-semibold';
+const INPUT =
+  'h-12 w-full rounded-[16px] bg-zinc-900 px-3 text-base outline-none placeholder:text-white/40 focus:ring-1 focus:ring-orange-500';
+const STEP = 'grid h-10 w-10 place-items-center';
+// Concentric radius: inner = outer - inset
+const FOOTER_RADIUS =
+  '[--r:24px] [--pad:8px] [--inner:max(0px,calc(var(--r)-var(--pad)))] rounded-t-[var(--r)]';
 
-const inputClass =
-  'w-full h-11 px-3 rounded-lg border border-zinc-200 text-sm outline-none focus:border-orange-400';
-
-function SectionCard({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
-  return (
-    <div className="bg-white rounded-2xl border border-zinc-200 p-4 md:p-5">
-      <div className="flex items-center gap-2 mb-4">
-        <span className="text-orange-500">{icon}</span>
-        <h2 className="text-sm font-semibold text-black">{title}</h2>
-      </div>
-      {children}
-    </div>
-  );
-}
+type Quote = { serviceable: boolean; area_name: string | null; delivery_charge_override: number | null };
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { items, subtotal, updateQuantity, removeItem, clearCart } = useCart();
+  const { items, subtotal, updateQuantity, clearCart, hydrated } = useCart();
   const { appliedCoupon, setAppliedCoupon, clearCoupon } = useCouponContext();
   const createOrder = useCreateOrder();
   const validateCoupon = useValidateCoupon();
-  const checkPincode = useCheckPincode();
-  const { initializePayment, isLoading: paymentLoading, error: paymentError } = useRazorpayPayment();
-  const { data: deliverySettings } = usePublicDeliverySettings();
+  const { mutateAsync: checkPin, isPending: checking } = useCheckPincode();
+  const { initializePayment, error: paymentError } = useRazorpayPayment();
+  const { data: settings } = usePublicDeliverySettings();
 
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [address, setAddress] = useState('');
-  const [pincode, setPincode] = useState('');
-  const [pincodeQuote, setPincodeQuote] = useState<PincodeQuote | null>(null);
-  const [pincodeCheckError, setPincodeCheckError] = useState<string | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
-  const [couponError, setCouponError] = useState<string | null>(null);
-  const [couponModalOpen, setCouponModalOpen] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [form, setForm] = useState({ phone: '', name: '', pincode: '', address: '' });
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [method, setMethod] = useState<'online' | 'cod'>('online');
+  const [couponOpen, setCouponOpen] = useState(false);
+  const [needInvoice, setNeedInvoice] = useState(false);
+  const [gst, setGst] = useState('');
+  const [error, setError] = useState('');
   const [placed, setPlaced] = useState(false);
   const [placing, setPlacing] = useState(false);
-  const [summaryOpen, setSummaryOpen] = useState(false);
-  const [needInvoice, setNeedInvoice] = useState(false);
-  const [gstNumber, setGstNumber] = useState('');
+  const keyRef = useRef(crypto.randomUUID());
+  const lastSubtotal = useRef(0);
 
-  const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
+  const set = (field: keyof typeof form, value: string) => setForm((f) => ({ ...f, [field]: value }));
 
-  const deliveryCharge =
-    !deliverySettings ||
-    deliverySettings.is_delivery_free ||
-    subtotal >= deliverySettings.free_delivery_threshold
-      ? 0
-      : pincodeQuote?.delivery_charge_override ?? deliverySettings.delivery_charge;
-  const couponDiscount = appliedCoupon?.discountAmount ?? 0;
-  const taxPercent = deliverySettings?.tax_percent ?? 5;
-  const taxAmount = Math.round(Math.max(0, subtotal - couponDiscount) * (taxPercent / 100) * 100) / 100;
-  const total = Math.max(0, subtotal + deliveryCharge + taxAmount - couponDiscount);
-  const totalItemCount = items.reduce((sum, i) => sum + i.quantity, 0);
-  const isPhoneValid = /^[6-9]\d{9}$/.test(phone.trim());
-
-  const validate = () => {
-    if (!name.trim()) return 'Please enter your name';
-    if (!isPhoneValid) return 'Please enter a valid 10-digit phone number';
-    if (!address.trim()) return 'Please enter a delivery address';
-    if (!/^\d{6}$/.test(pincode.trim())) return 'Please enter a valid 6-digit pincode';
-    if (pincodeQuote && !pincodeQuote.serviceable) return "Sorry, we don't deliver to this pincode yet";
-    return null;
-  };
-
-  const handlePincodeBlur = async () => {
-    if (!/^\d{6}$/.test(pincode.trim())) {
-      setPincodeQuote(null);
-      return;
-    }
-    setPincodeCheckError(null);
+  // Prefill from this device only
+  useEffect(() => {
     try {
-      const result = await checkPincode.mutateAsync(pincode.trim());
-      setPincodeQuote(result);
-      if (!result.serviceable) setPincodeCheckError("Sorry, we don't deliver to this pincode yet");
-    } catch (err) {
-      setPincodeQuote(null);
-      setPincodeCheckError(err instanceof Error ? err.message : 'Failed to check pincode');
-    }
-  };
+      const saved = JSON.parse(localStorage.getItem(CUSTOMER_KEY) ?? '{}');
+      const pincode = localStorage.getItem(PINCODE_KEY) ?? '';
+      setForm((f) => ({ ...f, pincode, ...saved }));
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    setQuote(null);
+    if (form.pincode.length !== 6) return;
+    let stale = false;
+    checkPin(form.pincode)
+      .then((q) => !stale && setQuote(q))
+      .catch(() => !stale && setError('Could not check pincode. Please re-enter it.'));
+    return () => { stale = true; };
+  }, [form.pincode, checkPin]);
+
+  // A coupon amount is only valid for the subtotal it was checked against
+  useEffect(() => {
+    if (lastSubtotal.current && lastSubtotal.current !== subtotal) clearCoupon();
+    lastSubtotal.current = subtotal;
+  }, [subtotal, clearCoupon]);
+
+  const freeAbove = settings?.free_delivery_threshold ?? 0;
+  const delivery = !settings || settings.is_delivery_free || subtotal >= freeAbove
+    ? 0
+    : quote?.delivery_charge_override ?? settings.delivery_charge;
+  const discount = appliedCoupon?.discountAmount ?? 0;
+  const tax = Math.round(Math.max(0, subtotal - discount) * (settings?.tax_percent ?? 5)) / 100;
+  const total = Math.max(0, subtotal + delivery + tax - discount);
+  const phoneOk = /^[6-9]\d{9}$/.test(form.phone);
+  const canDeliver = quote?.serviceable === true;
+
+  const buttonLabel = canDeliver
+    ? `${method === 'cod' ? 'Place order' : 'Pay'} · ₹${total.toFixed(2)}`
+    : checking
+      ? 'Checking pincode…'
+      : quote
+        ? "We don't deliver to this pincode"
+        : 'Enter pincode to continue';
 
   const applyCode = async (code: string) => {
-    setCouponError(null);
-    if (!isPhoneValid) {
-      setCouponError('Enter your phone number above before applying a coupon');
-      return;
-    }
     try {
-      const result = await validateCoupon.mutateAsync({ code, subtotal, phone: phone.trim() });
-      setAppliedCoupon({ code: result.coupon.code, discountAmount: result.discountAmount });
-      setCouponModalOpen(false);
+      const r = await validateCoupon.mutateAsync({ code, subtotal, phone: form.phone });
+      setAppliedCoupon({ code: r.coupon.code, discountAmount: r.discountAmount });
+      setError('');
     } catch (err) {
-      setCouponError(err instanceof Error ? err.message : 'Invalid coupon');
+      setError(err instanceof Error ? err.message : 'Invalid coupon');
     }
+    setCouponOpen(false);
   };
 
-  const handleRemoveCoupon = () => {
-    clearCoupon();
-    setCouponError(null);
-  };
-
-  const handlePlaceOrder = async () => {
-    const validationError = validate();
-    if (validationError) {
-      setFormError(validationError);
-      throw new Error(validationError);
-    }
-    setFormError(null);
+  const placeOrder = async () => {
+    const problem = !phoneOk ? 'Enter a valid 10-digit phone number'
+      : !form.name.trim() ? 'Enter your name'
+      : !quote?.serviceable ? 'Enter a pincode we deliver to'
+      : !form.address.trim() ? 'Enter your address' : '';
+    setError(problem);
+    if (problem) throw new Error(problem);
     setPlacing(true);
-
     try {
       const { data: order } = await createOrder.mutateAsync({
-        customer_name: name.trim(),
-        customer_phone: phone.trim(),
+        customer_name: form.name.trim(),
+        customer_phone: form.phone,
         items: items.map((i) => ({ product_id: i.product_id, quantity: i.quantity })),
-        delivery_address: address.trim(),
-        delivery_pincode: pincode.trim(),
-        payment_method: paymentMethod,
+        delivery_address: form.address.trim(),
+        delivery_pincode: form.pincode,
+        payment_method: method,
         coupon_code: appliedCoupon?.code,
-        idempotency_key: idempotencyKeyRef.current,
+        idempotency_key: keyRef.current,
         need_invoice: needInvoice,
-        gst_number: needInvoice ? gstNumber.trim() : undefined,
+        gst_number: needInvoice ? gst.trim() : undefined,
       });
-
+      localStorage.setItem(CUSTOMER_KEY, JSON.stringify(form));
       const finish = (url: string) => {
         setPlaced(true);
         clearCart();
         clearCoupon();
         router.replace(url);
       };
-
-      if (paymentMethod === 'online') {
+      if (method === 'online') {
         try {
-          await initializePayment({ orderId: order.id, userPhone: phone, userName: name });
+          await initializePayment({ orderId: order.id, userPhone: form.phone, userName: form.name });
         } catch (err) {
           finish(`/orders/${order.id}/pay`);
           throw err;
@@ -164,250 +144,170 @@ export default function CheckoutPage() {
       }
       finish(`/order-confirmation/${order.id}`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Failed to place order');
+      setError(err instanceof Error ? err.message : 'Failed to place order');
       throw err;
     } finally {
       setPlacing(false);
     }
   };
 
-  const isBusy = createOrder.isPending || placing || (paymentMethod === 'online' && paymentLoading);
+  if (!hydrated || placed) return <div className="min-h-screen bg-black" />;
 
-  if (placed) {
-    return <p className="py-24 text-center text-black/60">Loading your order...</p>;
-  }
-
-  if (items.length === 0) {
+  if (!items.length) {
     return (
-      <div className="px-4 py-24 text-center text-black/60">
-        Your cart is empty.
-        <div className="mt-4 max-w-xs mx-auto">
-          <ActionButton
-            onAction={async () => {
-              await simulateDelay(500);
-              router.push('/menu');
-            }}
-            idleLabel="Browse Menu"
-            loadingLabel="Redirecting..."
-            successTitle="Heading to menu"
-          />
-        </div>
+      <div className="min-h-screen bg-black px-3 pt-24 text-center text-white">
+        <p className="mb-3 text-sm text-white/60">Your cart is empty.</p>
+        <Link href="/menu" className="inline-block rounded-full bg-orange-500 px-6 py-3 text-sm font-semibold">
+          Browse menu
+        </Link>
       </div>
     );
   }
 
+  const bill: [string, number][] = [
+    ['Item total', subtotal],
+    ['Delivery fee', delivery],
+    ['Discount', -discount],
+    ['Tax', tax],
+  ];
+
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8 md:py-12 pb-32">
-      <h1 className="text-2xl font-bold text-black mb-6">Checkout</h1>
-
-      <div className="space-y-4">
-        <SectionCard icon={<MapPin size={16} />} title="Delivery Details">
-          <div className="space-y-3">
-            <input placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />
-            <input
-              placeholder="Phone number"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-              className={inputClass}
-            />
-            <input placeholder="Delivery address" value={address} onChange={(e) => setAddress(e.target.value)} className={inputClass} />
-            <div>
-              <input
-                placeholder="Pincode"
-                value={pincode}
-                onChange={(e) => {
-                  setPincode(e.target.value.replace(/\D/g, '').slice(0, 6));
-                  setPincodeQuote(null);
-                  setPincodeCheckError(null);
-                }}
-                onBlur={handlePincodeBlur}
-                className={inputClass}
-              />
-              {checkPincode.isPending && <p className="text-xs text-black/40 mt-1">Checking delivery availability...</p>}
-              {!checkPincode.isPending && pincodeQuote?.serviceable && (
-                <p className="text-xs text-green-600 mt-1">Delivering to {pincodeQuote.area_name ?? 'your area'} ✓</p>
-              )}
-              {!checkPincode.isPending && pincodeCheckError && (
-                <p className="text-xs text-red-600 mt-1">{pincodeCheckError}</p>
-              )}
+    <div className="min-h-screen bg-black text-white">
+      <div className="mx-auto max-w-2xl px-3 pb-48">
+        <section className={`${SECTION} space-y-3`}>
+          {items.map((i) => (
+            <div key={i.product_id} className="flex items-center gap-3 text-sm">
+              <span className="min-w-0 flex-1 truncate">{i.name}</span>
+              <div className="flex items-center rounded-[16px] border border-orange-500/40 text-orange-500">
+                <button type="button" aria-label="Decrease" className={STEP} onClick={() => updateQuantity(i.product_id, i.quantity - 1)}>
+                  <Minus size={16} />
+                </button>
+                <span className="w-4 text-center font-semibold tabular-nums">{i.quantity}</span>
+                <button type="button" aria-label="Increase" className={STEP} onClick={() => updateQuantity(i.product_id, i.quantity + 1)}>
+                  <Plus size={16} />
+                </button>
+              </div>
+              <span className="w-16 text-right tabular-nums">₹{i.price * i.quantity}</span>
             </div>
-          </div>
-        </SectionCard>
+          ))}
+          <Link href="/menu" className="inline-block text-xs font-medium text-orange-500">
+            + Add more items
+          </Link>
+        </section>
 
-        <div className="bg-white rounded-2xl border border-zinc-200 overflow-hidden">
-          <button type="button" onClick={() => setSummaryOpen((v) => !v)} className="w-full flex items-center justify-between p-4 md:p-5">
-            <span className="text-sm font-semibold text-black">
-              Order Summary · {totalItemCount} item{totalItemCount !== 1 ? 's' : ''}
+        <section className={SECTION}>
+          <button
+            type="button"
+            className="flex w-full items-center gap-3 text-left text-sm font-medium disabled:text-white/40"
+            disabled={!appliedCoupon && !phoneOk}
+            onClick={() => (appliedCoupon ? clearCoupon() : setCouponOpen(true))}
+          >
+            <Tag size={16} className="shrink-0 text-orange-500" />
+            <span className="flex-1">
+              {appliedCoupon
+                ? `${appliedCoupon.code} applied`
+                : phoneOk
+                  ? 'View coupons'
+                  : 'Enter phone number to use coupons'}
             </span>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-medium text-black">₹{subtotal}</span>
-              <ChevronDown size={16} className={`text-black/50 transition-transform ${summaryOpen ? 'rotate-180' : ''}`} />
-            </div>
+            {appliedCoupon ? <span className="text-xs text-red-400">Remove</span> : <ChevronRight size={16} />}
           </button>
+        </section>
 
-          {summaryOpen && (
-            <div className="px-4 md:px-5 pb-4 md:pb-5 border-t border-zinc-100 pt-3">
-              {items.map((item) => (
-                <div key={item.product_id} className="flex items-center justify-between text-sm py-2 border-b border-zinc-100 last:border-b-0">
-                  <span className="flex-1">{item.name}</span>
-                  <div className="flex items-center gap-1 border border-zinc-300 rounded-full mx-3 px-1 py-1">
-                    <ActionButton
-                      size="icon"
-                      variant="outline"
-                      idleLabel={<AnimatedMinus />}
-                      toastVariant={item.quantity <= 1 ? 'error' : 'success'}
-                      successTitle={item.quantity <= 1 ? 'Removed from cart' : 'Updated quantity'}
-                      successDescription={item.quantity <= 1 ? item.name : undefined}
-                      className="w-6 h-6 border-0 bg-transparent text-orange-500 hover:bg-orange-100"
-                      onAction={async () => {
-                        await simulateDelay();
-                        updateQuantity(item.product_id, item.quantity - 1);
-                      }}
-                    />
-                    <span className="w-6 text-center text-xs font-medium">{item.quantity}</span>
-                    <ActionButton
-                      size="icon"
-                      variant="outline"
-                      idleLabel={<AnimatedPlus />}
-                      successTitle="Updated quantity"
-                      className="w-6 h-6 border-0 bg-transparent text-orange-500 hover:bg-orange-100"
-                      onAction={async () => {
-                        await simulateDelay();
-                        updateQuantity(item.product_id, item.quantity + 1);
-                      }}
-                    />
-                  </div>
-                  <span className="w-16 text-right">₹{item.price * item.quantity}</span>
-                  <ActionButton
-                    size="icon"
-                    variant="outline"
-                    idleLabel={<AnimatedMinus className="rotate-45" />}
-                    toastVariant="error"
-                    successTitle="Removed from cart"
-                    successDescription={item.name}
-                    className="ml-2 w-6 h-6 border-0 bg-transparent text-red-500 hover:bg-red-50"
-                    onAction={async () => {
-                      await simulateDelay();
-                      removeItem(item.product_id);
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <section className={`${SECTION} space-y-2`}>
+          <h2 className={TITLE}>Delivery details</h2>
+          <input
+            className={INPUT}
+            type="tel"
+            autoComplete="tel-national"
+            placeholder="Phone number"
+            value={form.phone}
+            onChange={(e) => {
+              let d = e.target.value.replace(/\D/g, '');
+              if (d.length > 10 && d.startsWith('91')) d = d.slice(2);
+              set('phone', d.slice(0, 10));
+            }}
+          />
+          <input className={INPUT} autoComplete="name" placeholder="Name" value={form.name} onChange={(e) => set('name', e.target.value)} />
+          <input
+            className={INPUT}
+            inputMode="numeric"
+            autoComplete="postal-code"
+            placeholder="Pincode"
+            value={form.pincode}
+            onChange={(e) => set('pincode', e.target.value.replace(/\D/g, '').slice(0, 6))}
+          />
+          <textarea
+            className={`${INPUT} h-24 py-3`}
+            autoComplete="street-address"
+            placeholder="House, street, landmark"
+            value={form.address}
+            onChange={(e) => set('address', e.target.value)}
+          />
+        </section>
 
-        <SectionCard icon={<Tag size={16} />} title="Coupon">
-          {appliedCoupon ? (
-            <div className="flex items-center justify-between bg-green-50 border border-green-200 rounded-lg px-3 py-2">
-              <span className="text-sm text-green-700 font-medium">
-                {appliedCoupon.code} applied — −₹{appliedCoupon.discountAmount}
-              </span>
-              <button onClick={handleRemoveCoupon} className="text-xs text-red-600 underline">
-                Remove
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setCouponModalOpen(true)}
-              className="w-full flex items-center justify-between px-4 h-11 rounded-lg border border-dashed border-orange-300 bg-orange-50 text-sm font-medium text-orange-600"
-            >
-              <span>View available coupons</span>
-              <Tag size={16} />
-            </button>
+        <section className="space-y-2 py-6 text-sm">
+          <h2 className={TITLE}>Bill summary</h2>
+          {bill
+            .filter(([, value]) => value !== 0)
+            .map(([label, value]) => (
+              <div key={label} className="flex justify-between text-white/60">
+                <span>{label}</span>
+                <span className="tabular-nums">₹{value.toFixed(2)}</span>
+              </div>
+            ))}
+          <div className="flex justify-between border-t border-dashed border-white/20 pt-3 font-semibold">
+            <span>To pay</span>
+            <span className="tabular-nums">₹{total.toFixed(2)}</span>
+          </div>
+          {delivery > 0 && freeAbove > subtotal && (
+            <p className="text-xs text-orange-400">Add ₹{freeAbove - subtotal} more for free delivery</p>
           )}
-          {!isPhoneValid && !appliedCoupon && (
-            <p className="text-xs text-black/40 mt-2">Enter your phone number above to apply a coupon</p>
+          <label className="flex items-center gap-2 pt-3 text-white/60">
+            <input type="checkbox" className="accent-orange-500" checked={needInvoice} onChange={(e) => setNeedInvoice(e.target.checked)} />
+            I need an invoice
+          </label>
+          {needInvoice && (
+            <input className={INPUT} placeholder="GSTIN (optional)" value={gst} onChange={(e) => setGst(e.target.value.toUpperCase())} />
           )}
-          {couponError && <p className="text-xs text-red-600 mt-2">{couponError}</p>}
-        </SectionCard>
+        </section>
+      </div>
 
-        <SectionCard icon={<Wallet size={16} />} title="Payment Method">
-          <div className="grid grid-cols-2 gap-3">
-            {([
-              ['cod', 'Cash on Delivery', 'Pay when your order arrives'],
-              ['online', 'Pay Online', 'UPI, Card, Netbanking'],
-            ] as const).map(([value, label, hint]) => (
+      <div className="fixed inset-x-0 bottom-0">
+        <div className={`mx-auto max-w-2xl space-y-2 bg-zinc-900 p-[var(--pad)] pb-[max(var(--pad),env(safe-area-inset-bottom))] ${FOOTER_RADIUS}`}>
+          {(error || paymentError) && (
+            <p role="alert" className="px-2 text-center text-xs text-red-400">{error || paymentError}</p>
+          )}
+          <div className="grid grid-cols-2 gap-1 rounded-[var(--inner)] bg-black p-1">
+            {([['online', 'UPI / Card'], ['cod', 'Cash on delivery']] as const).map(([value, label]) => (
               <button
                 key={value}
                 type="button"
-                onClick={() => setPaymentMethod(value)}
-                className={`text-left border rounded-xl p-4 transition-colors ${
-                  paymentMethod === value ? 'border-orange-500 bg-orange-50' : 'border-zinc-200 bg-white'
+                aria-pressed={method === value}
+                onClick={() => setMethod(value)}
+                className={`h-10 rounded-[calc(var(--inner)-4px)] text-xs font-semibold transition-colors duration-300 ${
+                  method === value ? 'bg-white text-black' : 'text-white/60'
                 }`}
               >
-                <div className="font-medium text-black text-sm">{label}</div>
-                <div className="text-xs text-black/60 mt-1">{hint}</div>
+                {label}
               </button>
             ))}
           </div>
-        </SectionCard>
-
-        <SectionCard icon={<FileText size={16} />} title="Invoice">
-          <label className="flex items-center gap-2 text-sm text-black/80 mb-3">
-            <input type="checkbox" checked={needInvoice} onChange={(e) => setNeedInvoice(e.target.checked)} />
-            I need an invoice for this order
-          </label>
-          {needInvoice && (
-            <input
-              placeholder="GSTIN (optional)"
-              value={gstNumber}
-              onChange={(e) => setGstNumber(e.target.value.toUpperCase())}
-              className={inputClass}
-            />
-          )}
-        </SectionCard>
-
-        <SectionCard icon={<span className="text-sm">₹</span>} title="Bill Details">
-          <div className="space-y-2 text-sm">
-            <div className="flex justify-between text-black/70">
-              <span>Subtotal</span>
-              <span>₹{subtotal}</span>
-            </div>
-            <div className="flex justify-between text-black/70">
-              <span>Delivery fee</span>
-              <span>{deliveryCharge === 0 ? 'Free' : `₹${deliveryCharge}`}</span>
-            </div>
-            {couponDiscount > 0 && (
-              <div className="flex justify-between text-green-600">
-                <span>Coupon discount</span>
-                <span>−₹{couponDiscount}</span>
-              </div>
-            )}
-            <div className="flex justify-between text-black/70">
-              <span>Tax ({taxPercent}%)</span>
-              <span>₹{taxAmount.toFixed(2)}</span>
-            </div>
-            <div className="flex justify-between font-bold text-black pt-2 border-t border-zinc-200">
-              <span>Total</span>
-              <span>₹{total.toFixed(2)}</span>
-            </div>
-          </div>
-        </SectionCard>
-
-        {(formError || paymentError) && (
-          <div className="p-3 bg-red-100 text-red-700 rounded-lg text-sm">{formError || paymentError}</div>
-        )}
-      </div>
-
-      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-zinc-200 p-4 md:static md:border-0 md:p-0 md:mt-6 md:bg-transparent">
-        <div className="max-w-2xl mx-auto">
           <ActionButton
-            onAction={handlePlaceOrder}
-            disabled={items.length === 0 || isBusy}
-            idleLabel={paymentMethod === 'cod' ? `Place Order — ₹${total.toFixed(2)} (COD)` : `Pay ₹${total.toFixed(2)}`}
-            loadingLabel={paymentMethod === 'cod' ? 'Placing order...' : 'Processing payment...'}
-            successTitle={paymentMethod === 'cod' ? 'Order placed!' : 'Payment successful!'}
-            successDescription="We'll notify you once it's on the way."
+            className="h-12 w-full rounded-[var(--inner)]"
+            onAction={placeOrder}
+            disabled={!canDeliver || placing}
+            idleLabel={buttonLabel}
+            loadingLabel="Please wait…"
+            successTitle="Order placed"
             errorTitle="Couldn't place order"
           />
         </div>
       </div>
 
       <CouponModal
-        open={couponModalOpen}
-        onOpenChange={setCouponModalOpen}
+        open={couponOpen}
+        onOpenChange={setCouponOpen}
         subtotal={subtotal}
         onSelectCode={applyCode}
         applying={validateCoupon.isPending}
